@@ -929,6 +929,50 @@ static Value * requireInternalFile(EvalState & state, CanonPath path)
     return v;
 }
 
+static void recordRootIdentity(EvalState & state, const std::optional<std::string> & origin, Value & vSourceInfo)
+{
+    static const std::set<std::string_view> identityAttributes{
+        "outPath",
+        "rev",
+        "shortRev",
+        "revCount",
+        "lastModified",
+        "lastModifiedDate",
+        "narHash",
+        "dirtyRev",
+        "dirtyShortRev",
+    };
+
+    auto vRecord = get(state.internalPrimOps, "recordRootIdentity");
+    assert(vRecord);
+
+    auto vOrigin = state.allocValue();
+    if (origin)
+        vOrigin->mkString(*origin, state.mem);
+    else
+        vOrigin->mkNull();
+
+    auto & original = *vSourceInfo.attrs();
+    auto wrapped = state.buildBindings(original.size());
+    for (auto & attr : original) {
+        std::string_view name = state.symbols[attr.name];
+        if (!identityAttributes.contains(name)) {
+            wrapped.insert(attr);
+            continue;
+        }
+        auto vName = state.allocValue();
+        vName->mkString(name, state.mem);
+        auto vWithOrigin = state.allocValue();
+        vWithOrigin->mkApp(*vRecord, vOrigin);
+        auto vWithName = state.allocValue();
+        vWithName->mkApp(vWithOrigin, vName);
+        auto vTracked = state.allocValue();
+        vTracked->mkApp(vWithName, attr.value);
+        wrapped.insert(attr.name, vTracked, attr.pos);
+    }
+    vSourceInfo.mkAttrs(wrapped);
+}
+
 void callFlake(EvalState & state, const LockedFlake & lockedFlake, Value & vRes)
 {
     experimentalFeatureSettings.require(Xp::Flakes);
@@ -937,8 +981,23 @@ void callFlake(EvalState & state, const LockedFlake & lockedFlake, Value & vRes)
 
     auto overrides = state.buildBindings(lockedFlake.nodePaths.size());
 
+    auto originOf = [](const SourcePath & path) -> std::optional<std::string> {
+        try {
+            return path.accessor->getFingerprint(path.path).second;
+        } catch (...) {
+            return std::nullopt;
+        }
+    };
+
+    std::optional<std::string> rootOrigin;
+    if (state.sourceReadRecorder) {
+        auto root = lockedFlake.nodePaths.find(lockedFlake.lockFile.root);
+        if (root != lockedFlake.nodePaths.end())
+            rootOrigin = originOf(root->second);
+    }
+
     for (auto & [node, sourcePath] : lockedFlake.nodePaths) {
-        auto override = state.buildBindings(2);
+        auto override = state.buildBindings(3);
 
         auto & vSourceInfo = override.alloc(state.symbols.create("sourceInfo"));
 
@@ -953,6 +1012,13 @@ void callFlake(EvalState & state, const LockedFlake & lockedFlake, Value & vRes)
             vSourceInfo,
             false,
             !lockedNode && lockedFlake.flake.forceDirty);
+
+        if (state.sourceReadRecorder
+            && (node == lockedFlake.lockFile.root || (rootOrigin && originOf(sourcePath) == rootOrigin))) {
+            if (auto rawOutPath = vSourceInfo.attrs()->get(state.s.outPath))
+                override.insert(state.symbols.create("path"), rawOutPath->value);
+            recordRootIdentity(state, rootOrigin, vSourceInfo);
+        }
 
         auto key = keyMap.find(node);
         assert(key != keyMap.end());

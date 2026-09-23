@@ -60,7 +60,8 @@ std::vector<SourceRead> SourceReadRecorder::get() const
     for (const auto & read : *current) {
         bool covered = false;
         if (read.type != SourceReadType::RecursivePath && read.type != SourceReadType::DerivedPath
-            && read.outcome == SourceReadOutcome::Present && read.fingerprint) {
+            && read.type != SourceReadType::RootIdentity && read.outcome == SourceReadOutcome::Present
+            && read.fingerprint) {
             auto roots = recursive.find(*read.fingerprint);
             if (roots != recursive.end())
                 for (auto path = std::optional<CanonPath>(read.sourcePath); path; path = path->parent())

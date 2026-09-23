@@ -18,6 +18,7 @@ enum class SourceReadType {
     File,
     Directory,
     Symlink,
+    RootIdentity,
 };
 
 enum class SourceReadOutcome {

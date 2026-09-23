@@ -29,6 +29,8 @@ static std::string_view sourceReadTypeName(SourceReadType type)
         return "directory";
     case SourceReadType::Symlink:
         return "symlink";
+    case SourceReadType::RootIdentity:
+        return "root-identity";
     }
     unreachable();
 }
@@ -208,6 +210,7 @@ struct CmdEval : MixJSON, InstallableValueCommand, MixReadOnlyOption
                 {"locked_flake", std::move(lockedFlake)},
                 {"pure_eval", evalSettings.pureEval.get()},
                 {"recursive_path_dependencies", true},
+                {"root_identity_dependencies", true},
                 {"requested_fingerprints", readSetFingerprints},
                 {"entries", std::move(entries)},
             };

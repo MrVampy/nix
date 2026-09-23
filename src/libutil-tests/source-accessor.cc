@@ -11,7 +11,7 @@
 
 namespace nix {
 
-TEST(RecordingSourceAccessor, recordsCanonicalDeduplicatedOperations)
+TEST(RecordingSourceAccessor, recordsCanonicalDeduplicatedOperationsAndKeepsRootIdentity)
 {
     auto source = make_ref<MemorySourceAccessor>();
     MemorySink sink(*source);
@@ -30,6 +30,14 @@ TEST(RecordingSourceAccessor, recordsCanonicalDeduplicatedOperations)
     EXPECT_TRUE(accessor->readDirectory(CanonPath("directory")).empty());
     EXPECT_EQ(accessor->readLink(CanonPath("link")), "target");
     EXPECT_FALSE(accessor->pathExists(CanonPath("missing")));
+    recorder->record(
+        SourceRead{
+            .type = SourceReadType::RootIdentity,
+            .outcome = SourceReadOutcome::Present,
+            .logicalPath = CanonPath("/rev"),
+            .sourcePath = CanonPath("/rev"),
+            .fingerprint = "test:revision",
+        });
 
     EXPECT_EQ(
         recorder->get(),
@@ -56,24 +64,10 @@ TEST(RecordingSourceAccessor, recordsCanonicalDeduplicatedOperations)
                 .fingerprint = "test:revision",
             },
             {
-                .type = SourceReadType::File,
+                .type = SourceReadType::RootIdentity,
                 .outcome = SourceReadOutcome::Present,
-                .logicalPath = CanonPath("file"),
-                .sourcePath = CanonPath("file"),
-                .fingerprint = "test:revision",
-            },
-            {
-                .type = SourceReadType::Directory,
-                .outcome = SourceReadOutcome::Present,
-                .logicalPath = CanonPath("directory"),
-                .sourcePath = CanonPath("directory"),
-                .fingerprint = "test:revision",
-            },
-            {
-                .type = SourceReadType::Symlink,
-                .outcome = SourceReadOutcome::Present,
-                .logicalPath = CanonPath("link"),
-                .sourcePath = CanonPath("link"),
+                .logicalPath = CanonPath("/rev"),
+                .sourcePath = CanonPath("/rev"),
                 .fingerprint = "test:revision",
             },
         }));

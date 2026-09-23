@@ -62,7 +62,13 @@ let
         else
           sourceInfo.outPath + (if subdir == "" then "" else "/" + subdir);
 
-      flake = import (outPath + "/flake.nix");
+      importPath =
+        if !hasOverride && isRelative then
+          parentNode.importPath + (if node.locked.path == "" then "" else "/" + node.locked.path)
+        else
+          (overrides.${key}.path or sourceInfo.outPath) + (if subdir == "" then "" else "/" + subdir);
+
+      flake = import (importPath + "/flake.nix");
 
       inputs = mapAttrs (inputName: inputSpec: allNodes.${resolveInput inputSpec}.result) (
         node.inputs or { }
@@ -97,7 +103,7 @@ let
         else
           sourceInfo // { inherit sourceInfo outPath; };
 
-      inherit outPath sourceInfo;
+      inherit outPath importPath sourceInfo;
     }
   ) lockFile.nodes;
 

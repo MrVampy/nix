@@ -11,6 +11,7 @@
 #include "nix/expr/value-to-json.hh"
 #include "nix/fetchers/fetch-to-store.hh"
 #include "nix/fetchers/input-cache.hh"
+#include "nix/util/recording-source-accessor.hh"
 
 #include <nlohmann/json.hpp>
 
@@ -370,6 +371,33 @@ static RegisterPrimOp primop_fetchFinalTree({
     .name = "fetchFinalTree",
     .args = {"input"},
     .impl = prim_fetchFinalTree,
+    .internal = true,
+});
+
+static void prim_recordRootIdentity(EvalState & state, const PosIdx pos, Value ** args, Value & v)
+{
+    state.forceValue(*args[0], pos);
+    auto name = state.forceStringNoCtx(*args[1], pos, "while evaluating the name of a root identity attribute");
+    if (state.sourceReadRecorder) {
+        auto path = CanonPath("/" + std::string(name));
+        state.sourceReadRecorder->record(
+            SourceRead{
+                .type = SourceReadType::RootIdentity,
+                .outcome = SourceReadOutcome::Present,
+                .logicalPath = path,
+                .sourcePath = path,
+                .fingerprint = args[0]->type() == nString ? std::optional<std::string>(args[0]->string_view())
+                                                          : std::nullopt,
+            });
+    }
+    state.forceValue(*args[2], pos);
+    v = *args[2];
+}
+
+static RegisterPrimOp primop_recordRootIdentity({
+    .name = "recordRootIdentity",
+    .args = {"origin", "name", "value"},
+    .impl = prim_recordRootIdentity,
     .internal = true,
 });
 

@@ -10,6 +10,10 @@ cat > "$flake/flake.nix" <<'EOF'
   outputs = { self }: {
     selected = import ./used.nix;
     ignored = import ./unused.nix;
+    stamped = builtins.toString self.lastModified;
+    stampedThroughSourceInfo = self.sourceInfo.narHash;
+    identified = builtins.hashString "sha256" (builtins.unsafeDiscardStringContext self.outPath);
+    presence = self ? lastModified;
     sourceDerivation = derivation {
       name = "read-set-source";
       system = "x86_64-linux";
@@ -95,3 +99,33 @@ expectStderr 1 nix eval --json "$flake#selected" --write-read-set "$first" \
   | grepQuiet "already exists"
 expectStderr 1 nix eval --json "$flake#selected" \
   --read-set-fingerprint "$fingerprint" | grepQuiet "requires --write-read-set"
+
+identity="$TEST_ROOT/read-set-identity.json"
+nix eval --raw "$flake#stamped" --write-read-set "$identity" >/dev/null
+jq -e --arg fingerprint "$fingerprint" '
+  .root_identity_dependencies
+  and any(.entries[]; .access == "root-identity" and .source_path == "/lastModified" and .fingerprint == $fingerprint)
+' "$identity" >/dev/null
+
+throughSourceInfo="$TEST_ROOT/read-set-identity-source-info.json"
+nix eval --raw "$flake#stampedThroughSourceInfo" --write-read-set "$throughSourceInfo" >/dev/null
+jq -e 'any(.entries[]; .access == "root-identity" and .source_path == "/narHash" and .fingerprint != null)' \
+  "$throughSourceInfo" >/dev/null
+
+identified="$TEST_ROOT/read-set-identity-out-path.json"
+nix eval --raw "$flake#identified" --write-read-set "$identified" >/dev/null
+jq -e 'any(.entries[]; .access == "root-identity" and .source_path == "/outPath" and .fingerprint != null)' \
+  "$identified" >/dev/null
+
+for unused in selected presence; do
+  withoutIdentity="$TEST_ROOT/read-set-no-identity-$unused.json"
+  nix eval --json "$flake#$unused" --write-read-set "$withoutIdentity" >/dev/null
+  jq -e '.root_identity_dependencies and all(.entries[]; .access != "root-identity")' "$withoutIdentity" >/dev/null
+done
+
+recursiveIdentity="$TEST_ROOT/read-set-identity-recursive.json"
+nix eval --raw "$flake#sourceDerivation.drvPath" --write-read-set "$recursiveIdentity" >/dev/null
+jq -e '
+  any(.entries[]; .access == "recursive-path" and .source_path == "/")
+  and any(.entries[]; .access == "root-identity" and .source_path == "/outPath")
+' "$recursiveIdentity" >/dev/null
